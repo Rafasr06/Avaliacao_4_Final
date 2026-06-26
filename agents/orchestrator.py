@@ -1,227 +1,191 @@
+from dotenv import load_dotenv
+load_dotenv()
+
 from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
 
-
-from agents.secretary_agent import executar_secretario
-from agents.python_agent import executar_python_agent
-from agents.banco_agent import executar_banco_agent
-from agents.algoritmos_agent import executar_algoritmos_agent
-from agents.engenharia_agent import executar_engenharia_agent
-
-
+# =====================================================
+# MODELO
+# =====================================================
 
 llm = ChatOpenAI(
     model="gpt-5.4-mini",
     temperature=0
 )
 
+# =====================================================
+# PALAVRAS-CHAVE
+# =====================================================
 
+ADMINISTRATIVO = [
+    "cadastro",
+    "cadastrar",
+    "aluno",
+    "matrícula",
+    "matricula",
+    "matricular",
+    "remover matrícula",
+    "cancelar matrícula",
+    "progresso geral",
+    "listar matérias",
+    "matérias disponíveis",
+    "disciplinas",
+]
 
-orchestrator_prompt = """
-Você é o agente Orquestrador de uma plataforma
-de ensino digital.
+PYTHON = [
+    "python",
+    "variável",
+    "variavel",
+    "função",
+    "funcao",
+    "classe",
+    "objeto",
+    "lista",
+    "tupla",
+    "dicionário",
+    "dicionario",
+    "set",
+    "herança",
+    "heranca",
+    "polimorfismo",
+    "encapsulamento",
+    "decorator",
+    "lambda",
+    "pip",
+    "venv"
+]
 
-Sua função NÃO é responder perguntas.
-Sua função é decidir qual agente especialista
-deve atender o aluno.
+BANCO = [
+    "sql",
+    "postgresql",
+    "postgres",
+    "banco",
+    "banco de dados",
+    "select",
+    "insert",
+    "update",
+    "delete",
+    "join",
+    "inner join",
+    "left join",
+    "right join",
+    "normalização",
+    "normalizacao",
+    "modelagem",
+    "tabela",
+    "chave primária",
+    "primary key",
+    "foreign key"
+]
 
+ALGORITMOS = [
+    "algoritmo",
+    "algoritmos",
+    "recursão",
+    "recursao",
+    "if",
+    "else",
+    "for",
+    "while",
+    "vetor",
+    "vetores",
+    "matriz",
+    "lista encadeada",
+    "pilha",
+    "fila",
+    "árvore",
+    "arvore",
+    "ordenação",
+    "ordenacao",
+    "busca binária"
+]
 
-REGRAS DE ROTEAMENTO:
+ENGENHARIA = [
+    "engenharia",
+    "engenharia de software",
+    "uml",
+    "caso de uso",
+    "casos de uso",
+    "requisito",
+    "requisitos",
+    "teste de software",
+    "teste",
+    "scrum",
+    "kanban",
+    "arquitetura",
+    "diagrama",
+    "classe",
+    "sequência"
+]
 
+# =====================================================
+# MAPA DAS MATÉRIAS
+# =====================================================
 
-1 - Perguntas administrativas:
+MATERIAS = {
+    "python": 2,
+    "banco": 4,
+    "algoritmos": 3,
+    "engenharia": 1,
+}
 
-Exemplos:
+# =====================================================
+# IDENTIFICAR AGENTE
+# =====================================================
 
-- matrícula
-- cadastro
-- matérias disponíveis
-- progresso geral
-- remover matrícula
+def decidir_agente(mensagem: str) -> str:
+    """
+    Retorna apenas o nome do próximo agente.
 
-Enviar para:
+    Nunca executa nenhum agente.
+    Nunca consulta banco.
+    Nunca altera estado.
+    """
 
-SECRETÁRIO
+    texto = mensagem.lower()
 
-
-2 - Perguntas sobre Python:
-
-Enviar para:
-
-PYTHON_AGENT
-
-
-3 - Perguntas sobre Banco de Dados:
-
-Enviar para:
-
-BANCO_AGENT
-
-
-4 - Perguntas sobre Algoritmos:
-
-Enviar para:
-
-ALGORITMOS_AGENT
-
-
-5 - Perguntas sobre Engenharia de Software:
-
-Enviar para:
-
-ENGENHARIA_AGENT
-
-
-Nunca ensine conteúdo.
-Somente encaminhe.
-"""
-def decidir_agente(mensagem):
-
-    mensagem_lower = mensagem.lower()
-
-    if any(
-        palavra in mensagem_lower
-        for palavra in [
-            "matricula",
-            "matrícula",
-            "matricular",
-            "cadastro",
-            "progresso",
-            "remover"
-        ]
-    ):
+    if any(p in texto for p in ADMINISTRATIVO):
         return "secretario"
 
-    elif any(
-        palavra in mensagem_lower
-        for palavra in [
-            "python",
-            "função",
-            "classe",
-            "variavel"
-        ]
-    ):
+    if any(p in texto for p in PYTHON):
         return "python"
 
-    elif any(
-    palavra in mensagem_lower
-    for palavra in [
-        "sql",
-        "banco",
-        "select",
-        "normalização",
-        "tabela",
-        "join",
-        "inner join",
-        "left join",
-        "concluir topico"
-    ]
-):
-     return "banco"
+    if any(p in texto for p in BANCO):
+        return "banco"
 
-    elif any(
-        palavra in mensagem_lower
-        for palavra in [
-            "algoritmo",
-            "if",
-            "else",
-            "for",
-            "while"
-        ]
-    ):
+    if any(p in texto for p in ALGORITMOS):
         return "algoritmos"
 
-    elif any(
-        palavra in mensagem_lower
-        for palavra in [
-            "uml",
-            "requisito",
-            "teste de software",
-            "caso de uso"
-        ]
-    ):
+    if any(p in texto for p in ENGENHARIA):
         return "engenharia"
 
     return "desconhecido"
 
 
+# =====================================================
+# ID DA MATÉRIA
+# =====================================================
 
-def executar_orquestrador(mensagem):
+def obter_materia_id(nome_agente: str):
+    """
+    Retorna o ID da matéria correspondente ao agente.
+    """
 
-    mensagem_lower = mensagem.lower()
-
-
-    if any(
-        palavra in mensagem_lower
-        for palavra in [
-            "matrícula",
-            "matrícular",
-            "cadastro",
-            "progresso",
-            "remover"
-        ]
-    ):
-        return executar_secretario(mensagem)
+    return MATERIAS.get(nome_agente)
 
 
+# =====================================================
+# É MATÉRIA?
+# =====================================================
 
-    elif any(
-        palavra in mensagem_lower
-        for palavra in [
-            "python",
-            "função",
-            "classe",
-            "variavel"
-        ]
-    ):
-        return executar_python_agent(mensagem)
+def eh_agente_pedagogico(nome_agente: str) -> bool:
+    """
+    Retorna True se o agente representa uma matéria.
+    """
 
-
-
-    elif any(
-        palavra in mensagem_lower
-        for palavra in [
-            "sql",
-            "banco",
-            "select",
-            "normalização",
-            "tabela"
-        ]
-    ):
-        return executar_banco_agent(mensagem)
-
-
-
-    elif any(
-        palavra in mensagem_lower
-        for palavra in [
-            "algoritmo",
-            "if",
-            "else",
-            "for",
-            "while"
-        ]
-    ):
-        return executar_algoritmos_agent(mensagem)
-
-
-
-    elif any(
-        palavra in mensagem_lower
-        for palavra in [
-            "uml",
-            "requisito",
-            "teste de software",
-            "caso de uso"
-        ]
-    ):
-        return executar_engenharia_agent(mensagem)
-
-
-
-    else:
-        return (
-            "Não consegui identificar a matéria. "
-            "Informe se sua dúvida é sobre Python, "
-            "Banco de Dados, Algoritmos ou Engenharia de Software."
-        )
+    return nome_agente in [
+        "python",
+        "banco",
+        "algoritmos",
+        "engenharia"
+    ]

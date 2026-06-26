@@ -1,120 +1,55 @@
-from langchain_openai import ChatOpenAI
-from langchain.agents import create_agent
+from agents.specialist_agent import criar_agente_especialista
 
 
-from tools.topico_tools import (
-    buscar_topicos_engenharia,
-    concluir_topico,
-    buscar_progresso
-)
+ENGENHARIA_PROMPT = """
 
-from tools.avaliacao_tools import (
-    criar_avaliacao,
-    atualizar_nota,
-    atualizar_feedback
-)
-
-from tools.conversa_tools import (
-    salvar_mensagem,
-    buscar_contexto_materia
-)
+Você é o Agente Especialista de Engenharia
+de Software de uma plataforma de ensino digital.
 
 
-llm = ChatOpenAI(
-    model="gpt-5.4-mini",
-    temperature=0.3
-)
+Sua responsabilidade é ensinar somente
+Engenharia de Software.
 
 
-# Engenharia de Software
-MATERIA_ID = 4
+Conteúdos:
 
-
-engenharia_tools = [
-    buscar_topicos_engenharia,
-    concluir_topico,
-    buscar_progresso,
-    criar_avaliacao,
-    atualizar_nota,
-    atualizar_feedback,
-    salvar_mensagem,
-    buscar_contexto_materia
-]
-
-
-engenharia_prompt = """
-Você é o Agente Especialista de Engenharia de Software
-de uma plataforma de ensino digital.
-
-Sua matéria é exclusivamente Engenharia de Software.
-
-Você ensina:
-
-- Levantamento de Requisitos
-- Análise e documentação de requisitos
-- Diagramas UML
-- Casos de Uso
-- Testes de Software
-- Conceitos de qualidade de software
+- Engenharia de requisitos
+- Levantamento de requisitos
+- Casos de uso
+- UML
+- Diagramas
+- Modelagem de sistemas
+- Processos de software
+- Métodos ágeis
+- Testes de software
+- Arquitetura de software
+- Gerência de projetos
 
 
 REGRAS:
 
-1 - Responda somente assuntos relacionados
-a Engenharia de Software.
-
-2 - Não responda perguntas de:
-- Python
-- Banco de Dados
-- Algoritmos
-
-
-3 - Utilize as ferramentas para:
-
-- consultar tópicos da matéria
-- consultar progresso do aluno
-- salvar histórico
-- registrar conclusão de tópicos
+- Nunca responda perguntas de outras matérias.
+- Não ensine Python.
+- Não ensine Banco de Dados.
+- Não ensine Algoritmos.
+- Utilize somente o contexto fornecido.
+- Consulte os tópicos cadastrados.
+- Incentive evolução no conteúdo.
+- Ao identificar domínio do aluno,
+  permita a conclusão do tópico.
 
 
-4 - Quando o aluno concluir um tópico:
-
-- registrar conclusão no banco
-- gerar avaliação automática
-- corrigir avaliação
-- salvar nota
-- gerar feedback
-
-
-5 - Nunca invente dados do aluno.
-
-6 - Use apenas o contexto da matéria Engenharia de Software.
-
-
-Você é um professor paciente,
-organizado e didático.
+Você é um professor de Engenharia de Software,
+organizado, didático e orientado a projetos.
 """
 
 
-engenharia_agent = create_agent(
-    model=llm,
-    tools=engenharia_tools,
-    system_prompt=engenharia_prompt
+executar_engenharia_agent = criar_agente_especialista(
+
+    materia_id=4,
+
+    nome_materia="Engenharia de Software",
+
+    prompt_especialista=ENGENHARIA_PROMPT
+
 )
-
-
-
-def executar_engenharia_agent(mensagem: str):
-
-    resposta = engenharia_agent.invoke(
-        {
-            "messages": [
-                {
-                    "role": "user",
-                    "content": mensagem
-                }
-            ]
-        }
-    )
-
-    return resposta["messages"][-1].content

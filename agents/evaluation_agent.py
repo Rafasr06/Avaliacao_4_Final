@@ -6,12 +6,12 @@ import json
 
 
 llm_avaliador = ChatOpenAI(
-    model="gpt-4o-mini",
+    model="gpt-5.4-mini",
     temperature=0.7
 )
 
 llm_corretor = ChatOpenAI(
-    model="gpt-4o-mini",
+    model="gpt-5.4-mini",
     temperature=0.1
 )
 

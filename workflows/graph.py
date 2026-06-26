@@ -1,6 +1,4 @@
-print("GRAPH V1 CARREGADO")
-from typing import TypedDict, List, Optional
-from langgraph.checkpoint.postgres import PostgresSaver
+from typing import TypedDict, Optional, List
 
 from langgraph.graph import StateGraph, END
 
@@ -16,61 +14,120 @@ from agents.engenharia_agent import executar_engenharia_agent
 
 from memory.memory_manager import memory_manager
 
+
 from tools.conversa_tools import salvar_mensagem
+from tools.matricula_tools import verificar_matricula
 from tools.topico_tools import contar_topicos_concluidos
 
 
 
-# ==============================
-# Estado do Workflow
-# ==============================
+# =====================================================
+# ESTADO
+# =====================================================
 
 class WorkflowState(TypedDict):
 
     student_id: int
 
-    materia_id: int
-
     message: str
-
-    current_subject: Optional[str]
-
-    completed_topics: List
-
-    current_topic: Optional[str]
-
-    conversation_history: List
-
-    last_agent: Optional[str]
 
     response: str
 
+    materia_id: Optional[int]
+
+    current_subject: Optional[str]
+
+    current_topic: Optional[str]
+
+    completed_topics: List
+
+    conversation_history: List
+
     next_agent: str
 
+    last_agent: Optional[str]
 
 
-# ==============================
-# Nó Entrada
-# ==============================
+
+# =====================================================
+# MAPA DAS MATÉRIAS
+# =====================================================
+
+MATERIAS = {
+
+    "banco": 1,
+
+    "python": 2,
+
+    "algoritmos": 3,
+
+    "engenharia": 4
+
+}
+
+
+
+# =====================================================
+# ENTRADA
+# =====================================================
 
 def entrada(state: WorkflowState):
 
-    mensagem = state["message"]
+
+    state.setdefault(
+        "conversation_history",
+        []
+    )
+
+
+    state.setdefault(
+        "completed_topics",
+        []
+    )
+
+
+    state.setdefault(
+        "current_subject",
+        None
+    )
+
+
+    state.setdefault(
+        "current_topic",
+        None
+    )
+
+
+    state.setdefault(
+        "materia_id",
+        None
+    )
+
 
     aluno = state["student_id"]
 
 
+    # Memória global do aluno
+
     memory_manager.adicionar_mensagem_global(
+
         aluno,
-        mensagem
+
+        state["message"]
+
     )
 
 
     state["conversation_history"].append(
+
         {
-            "role": "user",
-            "content": mensagem
+
+            "role":"user",
+
+            "content":state["message"]
+
         }
+
     )
 
 
@@ -78,87 +135,235 @@ def entrada(state: WorkflowState):
 
 
 
-# ==============================
-# Orquestrador
-# ==============================
 
-def orquestrador(state: WorkflowState):
+# =====================================================
+# SALVAR MENSAGEM USUÁRIO
+# =====================================================
 
-    print("ESTADO RECEBIDO NO ORQUESTRADOR:")
-    print(state)
+def salvar_usuario(state):
 
-    materia_atual = state.get("current_subject")
 
-    agente_desejado = decidir_agente(
-        state["message"]
-    )
+    salvar_mensagem.invoke(
 
-    if agente_desejado == "desconhecido":
-
-        if state.get("current_subject"):
-
-            agente_desejado = state["current_subject"]
-
-        else:
-
-            agente_desejado = "secretario"
-
-    if (
-    materia_atual
-    and agente_desejado != "desconhecido"
-    and agente_desejado != materia_atual
-):
-
-            print("TENTATIVA DE TROCA DE MATÉRIA")
-    print("Atual:", materia_atual)
-    print("Nova:", agente_desejado)
-
-    total_concluidos = contar_topicos_concluidos.invoke(
         {
-            "aluno_id": state["student_id"]
+
+            "aluno_id":
+                state["student_id"],
+
+
+            "materia_id":
+                state.get("materia_id"),
+
+
+            "role":
+                "user",
+
+
+            "conteudo":
+                state["message"]
+
         }
+
     )
 
-    print("TOTAL CONCLUÍDOS:", total_concluidos)
 
-    if total_concluidos == 0:
+    return state
 
-        state["response"] = (
-            "Você precisa concluir pelo menos "
-            "um tópico antes de trocar de matéria."
-        )
 
-        state["last_agent"] = "orchestrator"
-        state["next_agent"] = "secretario"
 
-        return state
-    state["next_agent"] = agente_desejado
+
+# =====================================================
+# ORQUESTRADOR
+# =====================================================
+
+def orquestrador(state):
+
+
+    agente = decidir_agente(
+
+        state["message"]
+
+    )
+
+
+    state["next_agent"] = agente
+
 
     state["last_agent"] = "orchestrator"
 
-    print(
-        "PRÓXIMO AGENTE:",
-        agente_desejado
-    )
 
     return state
 
 
 
-# ==============================
-# Agentes
-# ==============================
+
+# =====================================================
+# VALIDAR MATRÍCULA
+# =====================================================
+
+def validar_matricula(state):
 
 
-def secretario_node(state: WorkflowState):
+    agente = state["next_agent"]
+
+
+    if agente == "secretario":
+
+        return state
+
+
+
+    materia_id = MATERIAS.get(
+        agente
+    )
+
+
+    if materia_id is None:
+
+        return state
+
+
+
+    matriculado = verificar_matricula.invoke(
+
+        {
+
+            "aluno_id":
+                state["student_id"],
+
+
+            "materia_id":
+                materia_id
+
+        }
+
+    )
+
+
+
+    if not matriculado:
+
+
+        state["response"] = (
+
+            "Você não possui matrícula nesta matéria. "
+            "Solicite a matrícula ao agente secretário."
+        )
+
+
+        state["next_agent"] = "persistencia"
+
+
+        return state
+
+
+
+    state["materia_id"] = materia_id
+
+
+    return state
+
+
+
+
+
+# =====================================================
+# BLOQUEIO DE TROCA DE MATÉRIA
+# =====================================================
+
+def validar_troca_materia(state):
+
+
+    atual = state.get(
+        "current_subject"
+    )
+
+
+    proxima = state["next_agent"]
+
+
+
+    if atual is None:
+
+        return state
+
+
+
+    if proxima == "secretario":
+
+        return state
+
+
+
+    if proxima == atual:
+
+        return state
+
+
+
+    materia_id = MATERIAS[atual]
+
+
+
+    concluidos = contar_topicos_concluidos.invoke(
+
+        {
+
+            "aluno_id":
+                state["student_id"],
+
+
+            "materia_id":
+                materia_id
+
+        }
+
+    )
+
+
+
+    if concluidos == 0:
+
+
+        state["response"] = (
+
+            "Troca de matéria bloqueada. "
+            "Você precisa concluir pelo menos "
+            "um tópico da matéria atual antes "
+            "de acessar outra disciplina."
+        )
+
+
+        state["next_agent"] = "persistencia"
+
+
+
+    return state
+
+
+
+
+# =====================================================
+# AGENTES
+# =====================================================
+
+def secretario_node(state):
 
 
     resposta = executar_secretario(
+
+        state["student_id"],
+
         state["message"]
+
     )
 
 
     state["response"] = resposta
+
+
+    state["materia_id"] = None
+
 
     state["last_agent"] = "secretario"
 
@@ -167,94 +372,120 @@ def secretario_node(state: WorkflowState):
 
 
 
-def python_node(state: WorkflowState):
+
+
+def python_node(state):
 
 
     resposta = executar_python_agent(
+
+        state["student_id"],
+
         state["message"]
+
     )
 
 
     state["response"] = resposta
-
-
-    state["last_agent"] = "python"
-
-
-    state["materia_id"] = 2
 
 
     state["current_subject"] = "python"
 
 
+    state["materia_id"] = 2
+
+
+    state["last_agent"] = "python"
+
+
     return state
+
+
 
 
 
 def banco_node(state):
 
-    print("ENTROU NO BANCO NODE")
 
     resposta = executar_banco_agent(
+
+        state["student_id"],
+
         state["message"]
+
     )
+
 
     state["response"] = resposta
 
-    state["last_agent"] = "banco"
-
-    state["materia_id"] = 1
 
     state["current_subject"] = "banco"
 
-    print("CURRENT SUBJECT:", state["current_subject"])
+
+    state["materia_id"] = 1
+
+
+    state["last_agent"] = "banco"
+
 
     return state
 
 
 
-def algoritmos_node(state: WorkflowState):
+
+
+def algoritmos_node(state):
 
 
     resposta = executar_algoritmos_agent(
+
+        state["student_id"],
+
         state["message"]
+
     )
 
 
     state["response"] = resposta
-
-
-    state["last_agent"] = "algoritmos"
-
-
-    state["materia_id"] = 3
 
 
     state["current_subject"] = "algoritmos"
 
 
+    state["materia_id"] = 3
+
+
+    state["last_agent"] = "algoritmos"
+
+
     return state
 
 
 
-def engenharia_node(state: WorkflowState):
+
+
+def engenharia_node(state):
 
 
     resposta = executar_engenharia_agent(
+
+        state["student_id"],
+
         state["message"]
+
     )
 
 
     state["response"] = resposta
 
 
-    state["last_agent"] = "engenharia"
+    state["current_subject"] = "engenharia"
 
 
     state["materia_id"] = 4
 
 
-    state["current_subject"] = "engenharia"
+    state["last_agent"] = "engenharia"
 
 
     return state
@@ -262,81 +493,85 @@ def engenharia_node(state: WorkflowState):
 
 
 
-# ==============================
-# Escolha próximo nó
-# ==============================
-
-
-def escolher_proximo_no(state):
-
-    return state["next_agent"]
-
-
-
-
-# ==============================
-# Persistência
-# ==============================
-
+# =====================================================
+# PERSISTÊNCIA
+# =====================================================
 
 def persistencia(state: WorkflowState):
 
 
-    aluno = state["student_id"]
+    materia_id = state.get("materia_id")
+
+
+    # Recupera a matéria pelo contexto atual caso não exista ID
+    if materia_id is None:
+
+        mapa_materias = {
+
+            "banco": 1,
+
+            "python": 2,
+
+            "algoritmos": 3,
+
+            "engenharia": 4
+
+        }
+
+
+        materia_id = mapa_materias.get(
+            state.get("current_subject"),
+            1
+        )
+
+
+
+    salvar_mensagem.invoke(
+
+        {
+
+            "aluno_id":
+                state["student_id"],
+
+
+            "materia_id":
+                materia_id,
+
+
+            "role":
+                "assistant",
+
+
+            "conteudo":
+                state["response"]
+
+        }
+
+    )
 
 
 
     memory_manager.adicionar_mensagem_global(
-        aluno,
+
+        state["student_id"],
+
         state["response"]
+
     )
 
 
 
     state["conversation_history"].append(
+
         {
-            "role": "assistant",
-            "content": state["response"]
+
+            "role":"assistant",
+
+            "content":
+                state["response"]
+
         }
-    )
 
-
-
-    salvar_mensagem.invoke(
-        {
-            "aluno_id": aluno,
-            "materia_id": state.get(
-                "materia_id",
-                1
-            ),
-            "role": "assistant",
-            "conteudo": state["response"]
-        }
-    )
-
-
-
-    return state
-
-
-
-
-def salvar_usuario(state: WorkflowState):
-
-
-    salvar_mensagem.invoke(
-        {
-            "aluno_id": state["student_id"],
-
-            "materia_id": state.get(
-                "materia_id",
-                1
-            ),
-
-            "role": "user",
-
-            "conteudo": state["message"]
-        }
     )
 
 
@@ -345,10 +580,9 @@ def salvar_usuario(state: WorkflowState):
 
 
 
-# ==============================
-# Finalização
-# ==============================
-
+# =====================================================
+# FINAL
+# =====================================================
 
 def finalizacao(state):
 
@@ -357,10 +591,20 @@ def finalizacao(state):
 
 
 
-# ==============================
-# Construção do Grafo
-# ==============================
+# =====================================================
+# ROTEAMENTO
+# =====================================================
 
+def escolher_proximo_no(state):
+
+    return state["next_agent"]
+
+
+
+
+# =====================================================
+# GRAFO
+# =====================================================
 
 workflow = StateGraph(
     WorkflowState
@@ -374,18 +618,23 @@ workflow.add_node(
 )
 
 
-workflow.add_node(
-    "salvar_usuario",
-    salvar_usuario
-)
-
-
 
 workflow.add_node(
     "orquestrador",
     orquestrador
 )
 
+
+workflow.add_node(
+    "validar_matricula",
+    validar_matricula
+)
+
+
+workflow.add_node(
+    "validar_troca",
+    validar_troca_materia
+)
 
 
 workflow.add_node(
@@ -394,12 +643,10 @@ workflow.add_node(
 )
 
 
-
 workflow.add_node(
     "python",
     python_node
 )
-
 
 
 workflow.add_node(
@@ -408,12 +655,10 @@ workflow.add_node(
 )
 
 
-
 workflow.add_node(
     "algoritmos",
     algoritmos_node
 )
-
 
 
 workflow.add_node(
@@ -422,12 +667,10 @@ workflow.add_node(
 )
 
 
-
 workflow.add_node(
     "persistencia",
     persistencia
 )
-
 
 
 workflow.add_node(
@@ -435,12 +678,6 @@ workflow.add_node(
     finalizacao
 )
 
-
-
-
-# ==============================
-# Fluxo
-# ==============================
 
 
 workflow.set_entry_point(
@@ -451,34 +688,47 @@ workflow.set_entry_point(
 
 workflow.add_edge(
     "entrada",
-    "salvar_usuario"
-)
-
-
-
-workflow.add_edge(
-    "salvar_usuario",
     "orquestrador"
 )
 
 
 
-workflow.add_conditional_edges(
+workflow.add_edge(
     "orquestrador",
+    "validar_matricula"
+)
+
+
+
+workflow.add_edge(
+    "validar_matricula",
+    "validar_troca"
+)
+
+
+
+workflow.add_conditional_edges(
+
+    "validar_troca",
+
     escolher_proximo_no,
+
     {
 
-        "secretario": "secretario",
+        "secretario":"secretario",
 
-        "python": "python",
+        "python":"python",
 
-        "banco": "banco",
+        "banco":"banco",
 
-        "algoritmos": "algoritmos",
+        "algoritmos":"algoritmos",
 
-        "engenharia": "engenharia"
+        "engenharia":"engenharia",
+
+        "persistencia":"persistencia"
 
     }
+
 )
 
 
@@ -489,12 +739,10 @@ workflow.add_edge(
 )
 
 
-
 workflow.add_edge(
     "python",
     "persistencia"
 )
-
 
 
 workflow.add_edge(
@@ -503,12 +751,10 @@ workflow.add_edge(
 )
 
 
-
 workflow.add_edge(
     "algoritmos",
     "persistencia"
 )
-
 
 
 workflow.add_edge(
@@ -517,12 +763,10 @@ workflow.add_edge(
 )
 
 
-
 workflow.add_edge(
     "persistencia",
     "finalizacao"
 )
-
 
 
 workflow.add_edge(
@@ -530,11 +774,6 @@ workflow.add_edge(
     END
 )
 
-
-
-# ==============================
-# Compilar
-# ==============================
 
 
 app = workflow.compile()

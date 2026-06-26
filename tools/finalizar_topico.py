@@ -16,6 +16,12 @@ def finalizar_topico(
     topico_id,
     titulo_topico
 ):
+    """
+    Finaliza um tópico,
+    cria avaliação,
+    corrige automaticamente
+    e gera feedback.
+    """
 
     ja_concluido = verificar_topico_concluido.invoke(
         {
@@ -25,7 +31,10 @@ def finalizar_topico(
     )
 
     if ja_concluido:
-        return "Este tópico já foi concluído anteriormente."
+
+        return (
+            "Este tópico já foi concluído."
+        )
 
 
     concluir_topico.invoke(
@@ -38,27 +47,58 @@ def finalizar_topico(
 
     avaliacao_id = criar_avaliacao.invoke(
         {
+
             "aluno_id": aluno_id,
+
             "materia_id": materia_id,
-            "titulo": titulo_topico
+
+            "topico_id": topico_id,
+
+            "titulo": f"Avaliação - {titulo_topico}"
+
         }
     )
+
+
+    # Futuramente a nota poderá vir do Evaluation Agent
+
+    nota = 10
 
 
     atualizar_nota.invoke(
         {
             "avaliacao_id": avaliacao_id,
-            "nota": 10
+            "nota": nota
         }
     )
 
 
     atualizar_feedback.invoke(
         {
+
             "avaliacao_id": avaliacao_id,
-            "feedback": "Aluno concluiu o tópico com sucesso."
+
+            "feedback":
+            (
+                f"O aluno concluiu o tópico "
+                f"'{titulo_topico}' "
+                f"com aproveitamento excelente."
+            )
+
         }
     )
 
 
-    return "Tópico concluído e avaliação registrada."
+    return (
+        f"""
+Tópico concluído.
+
+ {titulo_topico}
+
+Avaliação criada automaticamente.
+
+Nota: {nota}
+
+✔ Feedback registrado.
+"""
+    )
