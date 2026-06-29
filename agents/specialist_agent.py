@@ -22,9 +22,9 @@ from tools.finalizar_topico import (
 )
 
 
-# ============================================================
+# ==========================================================
 # MODELO
-# ============================================================
+# ==========================================================
 
 llm = ChatOpenAI(
     model="gpt-5.4-mini",
@@ -32,87 +32,97 @@ llm = ChatOpenAI(
 )
 
 
-# ============================================================
-# PALAVRAS QUE INDICAM CONCLUSÃO DE TÓPICO
-# ============================================================
+# ==========================================================
+# PALAVRAS DE CONCLUSÃO
+# ==========================================================
 
 PALAVRAS_CONCLUSAO = [
 
     "concluir tópico",
-
     "concluir topico",
-
     "finalizei",
-
     "terminei",
-
     "já terminei",
-
     "ja terminei",
-
     "completei",
-
-    "pode concluir",
-
     "encerrar tópico",
-
-    "encerrar topico"
+    "encerrar topico",
+    "pode concluir"
 
 ]
 
 
-# ============================================================
-# PROCURA TÓPICO PELO TÍTULO
-# ============================================================
+# ==========================================================
+# IDENTIFICA SE O ALUNO QUER CONCLUIR
+# ==========================================================
+
+def aluno_deseja_concluir(mensagem: str) -> bool:
+
+    texto = mensagem.lower()
+
+    return any(
+        palavra in texto
+        for palavra in PALAVRAS_CONCLUSAO
+    )
+
+
+# ==========================================================
+# PROCURA O TÓPICO PELO NOME
+# ==========================================================
 
 def localizar_topico(
     mensagem: str,
     topicos: list
 ):
 
-    mensagem = mensagem.lower()
+    texto = mensagem.lower()
 
     for topico in topicos:
 
         topico_id = topico[0]
-
         titulo = topico[1]
 
-        if titulo.lower() in mensagem:
+        if titulo.lower() in texto:
 
             return (
 
                 topico_id,
 
-                titulo
+                titulo,
+
+                topico
 
             )
 
     return None
 
 
-# ============================================================
-# DETECTA CONCLUSÃO
-# ============================================================
+# ==========================================================
+# BUSCA O PRIMEIRO TÓPICO (fallback)
+# ==========================================================
 
-def aluno_deseja_concluir(
-    mensagem: str
-):
+def obter_primeiro_topico(topicos: list):
 
-    texto = mensagem.lower()
+    if not topicos:
 
-    return any(
+        return None
 
-        palavra in texto
+    primeiro = topicos[0]
 
-        for palavra in PALAVRAS_CONCLUSAO
+    return (
+
+        primeiro[0],
+
+        primeiro[1],
+
+        primeiro
 
     )
 
 
-# ============================================================
-# FÁBRICA DOS AGENTES ESPECIALISTAS
-# ============================================================
+# ==========================================================
+# FÁBRICA DO AGENTE ESPECIALISTA
+# ==========================================================
 
 def criar_agente_especialista(
 
@@ -123,9 +133,7 @@ def criar_agente_especialista(
     prompt_especialista: str
 
 ):
-    # ========================================================
-    # FUNÇÃO INTERNA DE EXECUÇÃO DO ESPECIALISTA
-    # ========================================================
+
 
     def executar(
 
@@ -136,9 +144,9 @@ def criar_agente_especialista(
     ):
 
 
-        # ----------------------------------------------------
-        # 1 - Buscar contexto isolado da matéria
-        # ----------------------------------------------------
+        # =====================================================
+        # CONTEXTO
+        # =====================================================
 
         contexto_materia = buscar_contexto_materia.invoke(
             {
@@ -148,20 +156,12 @@ def criar_agente_especialista(
         )
 
 
-        # ----------------------------------------------------
-        # 2 - Buscar progresso do aluno
-        # ----------------------------------------------------
-
         progresso = buscar_progresso.invoke(
             {
                 "aluno_id": student_id
             }
         )
 
-
-        # ----------------------------------------------------
-        # 3 - Buscar tópicos disponíveis da matéria
-        # ----------------------------------------------------
 
         topicos = buscar_topicos.invoke(
             {
@@ -170,126 +170,116 @@ def criar_agente_especialista(
         )
 
 
-        # ----------------------------------------------------
-        # 4 - Buscar avaliações anteriores
-        # ----------------------------------------------------
-
         avaliacoes = buscar_avaliacoes_aluno.invoke(
             {
                 "aluno_id": student_id,
-
                 "materia_id": materia_id
             }
         )
 
 
-        # ----------------------------------------------------
-        # 5 - Memória isolada em memória RAM
-        # ----------------------------------------------------
-
         memoria = memory_manager.buscar_memoria_materia(
-
             student_id,
-
             materia_id
-
         )
 
 
-        # ----------------------------------------------------
-        # 6 - Verificar se aluno quer concluir tópico
-        # ----------------------------------------------------
+        # =====================================================
+        # CONCLUSÃO DE TÓPICO
+        # =====================================================
 
         if aluno_deseja_concluir(mensagem):
 
 
             topico = localizar_topico(
-
                 mensagem,
-
                 topicos
+            )
+
+
+            # Caso o aluno apenas diga:
+            # "Concluir tópico"
+            # utiliza o primeiro tópico disponível
+
+            if topico is None:
+
+                topico = obter_primeiro_topico(
+                    topicos
+                )
+
+
+            if topico is None:
+
+                return (
+                    "Não encontrei tópicos cadastrados "
+                    "para esta matéria."
+                )
+
+
+            topico_id = topico[0]
+
+            titulo = topico[1]
+
+
+            resultado = finalizar_topico.invoke(
+                {
+                    "aluno_id": student_id,
+                    "materia_id": materia_id,
+                    "topico_id": topico_id,
+                    "titulo_topico": titulo
+                }
+            )
+
+
+            texto = (
+
+                f"✅ {resultado['mensagem']}\n\n"
+
+                f"=============================\n"
+
+                f"AVALIAÇÃO\n"
+
+                f"=============================\n\n"
+
+                f"{resultado['pergunta']}\n\n"
+
+                "Responda esta pergunta na próxima mensagem."
 
             )
 
 
-            if topico:
+            salvar_mensagem.invoke(
+
+                {
+                    "aluno_id": student_id,
+                    "materia_id": materia_id,
+                    "role": "assistant",
+                    "conteudo": texto
+                }
+
+            )
 
 
-                topico_id, titulo = topico
+            memory_manager.adicionar_mensagem_materia(
+
+                student_id,
+
+                materia_id,
+
+                texto
+
+            )
 
 
-                resultado = finalizar_topico(
-
-                    aluno_id=student_id,
-
-                    materia_id=materia_id,
-
-                    topico_id=topico_id,
-
-                    titulo_topico=titulo
-
-                )
+            return texto
 
 
-                salvar_mensagem.invoke(
-
-                    {
-
-                        "aluno_id": student_id,
-
-                        "materia_id": materia_id,
-
-                        "role": "assistant",
-
-                        "conteudo": resultado
-
-                    }
-
-                )
-
-
-                memory_manager.adicionar_mensagem_materia(
-
-                    student_id,
-
-                    materia_id,
-
-                    resultado
-
-                )
-
-
-                return resultado
-
-
-
-            else:
-
-
-                return (
-
-                    "Não consegui identificar qual tópico "
-
-                    "deve ser concluído. "
-
-                    "Informe o nome exato do tópico."
-
-                )
-
-
-        # ----------------------------------------------------
-        # 7 - Montagem do contexto permitido
-        # ----------------------------------------------------
+        # =====================================================
+        # CONTEXTO PARA O LLM
+        # =====================================================
 
         contexto = f"""
-
-Você é o agente especialista da matéria:
-
-{nome_materia}
-
-
-Sua função é ensinar somente esta matéria.
-
+Você é especialista em {nome_materia}.
 
 =========================
 CONTEXTO DA MATÉRIA
@@ -297,47 +287,42 @@ CONTEXTO DA MATÉRIA
 
 {contexto_materia}
 
-
 =========================
-MEMÓRIA RECENTE
+MEMÓRIA
 =========================
 
 {memoria}
 
-
 =========================
-PROGRESSO DO ALUNO
+PROGRESSO
 =========================
 
 {progresso}
 
-
 =========================
-TÓPICOS DISPONÍVEIS
+TÓPICOS
 =========================
 
 {topicos}
 
-
 =========================
-AVALIAÇÕES REALIZADAS
+AVALIAÇÕES
 =========================
 
 {avaliacoes}
 
+Regras:
 
-REGRAS:
-
-- Não responda assuntos de outras matérias.
-- Não utilize memória de outras matérias.
-- Não invente informações do banco.
-- Utilize apenas o contexto fornecido.
+- Ensine apenas {nome_materia}.
+- Nunca responda outra matéria.
+- Utilize somente as informações fornecidas.
 - Seja didático.
-- Oriente o aluno a concluir tópicos.
+- Incentive o aluno a concluir os tópicos.
 """
-        # ----------------------------------------------------
-        # 8 - Criar agente LangChain
-        # ----------------------------------------------------
+        
+        # =====================================================
+        # CRIA O AGENTE ESPECIALISTA
+        # =====================================================
 
         specialist_agent = create_agent(
 
@@ -359,34 +344,30 @@ REGRAS:
 
                 prompt_especialista
 
-                +
+                + "\n\n"
 
-                "\n\n"
-
-                +
-
-                contexto
+                + contexto
 
             )
 
         )
 
 
-        # ----------------------------------------------------
-        # 9 - Executar agente
-        # ----------------------------------------------------
+        # =====================================================
+        # EXECUTA O AGENTE
+        # =====================================================
 
         resposta = specialist_agent.invoke(
 
             {
 
-                "messages":[
+                "messages": [
 
                     {
 
-                        "role":"user",
+                        "role": "user",
 
-                        "content":mensagem
+                        "content": mensagem
 
                     }
 
@@ -397,18 +378,29 @@ REGRAS:
         )
 
 
-        texto_resposta = (
+        # =====================================================
+        # EXTRAI O TEXTO
+        # =====================================================
 
-            resposta["messages"][-1]
+        try:
 
-            .content
+            texto_resposta = resposta["messages"][-1].content
 
-        )
+        except Exception:
+
+            texto_resposta = str(resposta)
 
 
-        # ----------------------------------------------------
-        # 10 - Salvar memória da matéria
-        # ----------------------------------------------------
+        if texto_resposta is None:
+
+            texto_resposta = (
+                "Não consegui gerar uma resposta."
+            )
+
+
+        # =====================================================
+        # SALVA MEMÓRIA DA MATÉRIA
+        # =====================================================
 
         memory_manager.adicionar_mensagem_materia(
 
@@ -432,9 +424,9 @@ REGRAS:
         )
 
 
-        # ----------------------------------------------------
-        # 11 - Persistir resposta
-        # ----------------------------------------------------
+        # =====================================================
+        # PERSISTE A RESPOSTA
+        # =====================================================
 
         salvar_mensagem.invoke(
 
@@ -453,12 +445,15 @@ REGRAS:
         )
 
 
+        # =====================================================
+        # RETORNA AO WORKFLOW
+        # =====================================================
+
         return texto_resposta
 
 
-
-    # ========================================================
-    # Retorna função executável
-    # ========================================================
+    # =========================================================
+    # RETORNA A FUNÇÃO DO ESPECIALISTA
+    # =========================================================
 
     return executar

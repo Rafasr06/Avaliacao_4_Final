@@ -2,7 +2,6 @@ from langchain_core.tools import tool
 from database.connection import get_connection
 
 
-
 # ==========================================================
 # CRIAR AVALIAÇÃO
 # ==========================================================
@@ -12,16 +11,16 @@ def criar_avaliacao(
     aluno_id: int,
     materia_id: int,
     topico_id: int,
-    titulo: str
+    titulo: str,
+    pergunta: str
 ):
     """
-    Cria uma avaliação vinculada ao aluno,
-    matéria e tópico.
+    Cria uma avaliação pendente vinculada
+    ao aluno, matéria e tópico.
     """
 
     conn = get_connection()
     cursor = conn.cursor()
-
 
     cursor.execute(
         """
@@ -31,11 +30,13 @@ def criar_avaliacao(
             materia_id,
             topico_id,
             titulo,
+            pergunta,
             status
         )
 
         VALUES
         (
+            %s,
             %s,
             %s,
             %s,
@@ -49,23 +50,109 @@ def criar_avaliacao(
             aluno_id,
             materia_id,
             topico_id,
-            titulo
+            titulo,
+            pergunta
         )
     )
 
-
     avaliacao_id = cursor.fetchone()[0]
-
 
     conn.commit()
 
     cursor.close()
     conn.close()
 
-
     return avaliacao_id
 
 
+
+# ==========================================================
+# BUSCAR AVALIAÇÃO PENDENTE
+# ==========================================================
+
+@tool
+def buscar_avaliacao_pendente(
+    aluno_id: int
+):
+    """
+    Retorna avaliações pendentes
+    aguardando resposta do aluno.
+    """
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT
+
+            id,
+            materia_id,
+            topico_id,
+            titulo,
+            pergunta
+
+        FROM avaliacao
+
+        WHERE
+
+            aluno_id = %s
+
+            AND status = 'pendente'
+
+        ORDER BY data_envio ASC
+        """,
+        (
+            aluno_id,
+        )
+    )
+
+    dados = cursor.fetchall()
+
+    cursor.close()
+    conn.close()
+
+    return dados
+
+
+
+# ==========================================================
+# SALVAR RESPOSTA DO ALUNO
+# ==========================================================
+
+@tool
+def salvar_resposta_avaliacao(
+    avaliacao_id: int,
+    resposta: str
+):
+    """
+    Salva a resposta enviada pelo aluno
+    para uma avaliação.
+    """
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        UPDATE avaliacao
+
+        SET resposta_aluno = %s
+
+        WHERE id = %s
+        """,
+        (
+            resposta,
+            avaliacao_id
+        )
+    )
+
+    conn.commit()
+
+    cursor.close()
+    conn.close()
+
+    return True
 
 
 
@@ -79,13 +166,11 @@ def atualizar_nota(
     nota: float
 ):
     """
-    Atualiza a nota obtida pelo aluno
-    em uma avaliação.
+    Atualiza a nota calculada pela IA.
     """
 
     conn = get_connection()
     cursor = conn.cursor()
-
 
     cursor.execute(
         """
@@ -101,16 +186,12 @@ def atualizar_nota(
         )
     )
 
-
     conn.commit()
 
     cursor.close()
     conn.close()
 
-
-    return "Nota atualizada"
-
-
+    return True
 
 
 
@@ -124,20 +205,21 @@ def atualizar_feedback(
     feedback: str
 ):
     """
-    Atualiza o feedback da avaliação
-    e marca como corrigida.
+    Atualiza o feedback da IA
+    e finaliza a avaliação.
     """
 
     conn = get_connection()
     cursor = conn.cursor()
-
 
     cursor.execute(
         """
         UPDATE avaliacao
 
         SET
+
             feedback_ia = %s,
+
             status = 'corrigida'
 
         WHERE id = %s
@@ -148,21 +230,17 @@ def atualizar_feedback(
         )
     )
 
-
     conn.commit()
 
     cursor.close()
     conn.close()
 
-
-    return "Feedback atualizado"
-
-
+    return True
 
 
 
 # ==========================================================
-# BUSCAR AVALIAÇÕES DO ALUNO
+# HISTÓRICO DE AVALIAÇÕES
 # ==========================================================
 
 @tool
@@ -171,11 +249,134 @@ def buscar_avaliacoes_aluno(
     materia_id: int
 ):
     """
-    Busca todas as avaliações realizadas
-    pelo aluno em uma matéria específica.
+    Retorna todas as avaliações
+    realizadas pelo aluno naquela matéria.
     """
 
     conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT
+
+            titulo,
+            pergunta,
+            nota,
+            feedback_ia,
+            status,
+            data_envio
+
+        FROM avaliacao
+
+        WHERE
+
+            aluno_id = %s
+
+            AND materia_id = %s
+
+        ORDER BY data_envio DESC
+        """,
+        (
+            aluno_id,
+            materia_id
+        )
+    )
+
+    dados = cursor.fetchall()
+
+    cursor.close()
+    conn.close()
+
+    return dados
+# ==========================================================
+# BUSCAR AVALIAÇÃO POR ID
+# ==========================================================
+
+@tool
+def buscar_avaliacao_por_id(
+    avaliacao_id: int
+):
+    """
+    Busca uma avaliação específica pelo ID.
+    Retorna os dados necessários para correção pela IA.
+    """
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT
+
+            id,
+            aluno_id,
+            materia_id,
+            topico_id,
+            titulo,
+            pergunta,
+            resposta_aluno,
+            nota,
+            feedback_ia,
+            status
+
+        FROM avaliacao
+
+        WHERE id = %s
+        """,
+        (
+            avaliacao_id,
+        )
+    )
+
+    avaliacao = cursor.fetchone()
+
+    cursor.close()
+    conn.close()
+
+    return avaliacao
+@tool
+def salvar_resposta_avaliacao(
+    avaliacao_id: int,
+    resposta: str
+):
+    """
+    Salva a resposta enviada pelo aluno.
+    """
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        UPDATE avaliacao
+
+        SET resposta_aluno=%s
+
+        WHERE id=%s
+        """,
+        (
+            resposta,
+            avaliacao_id
+        )
+    )
+
+    conn.commit()
+
+    cursor.close()
+    conn.close()
+
+    return True
+@tool
+def buscar_todas_avaliacoes_aluno(
+    aluno_id: int
+):
+    """
+    Retorna todas as avaliações realizadas pelo aluno em todas as matérias.
+    """
+
+    conn = get_connection()
+
     cursor = conn.cursor()
 
 
@@ -183,36 +384,41 @@ def buscar_avaliacoes_aluno(
         """
         SELECT
 
-            id,
+            a.id,
 
-            titulo,
+            m.nome AS materia,
 
-            nota,
+            t.titulo AS topico,
 
-            feedback_ia,
+            a.titulo,
 
-            status,
+            a.nota,
 
-            data_envio
+            a.feedback_ia,
 
-
-        FROM avaliacao
-
-
-        WHERE
-
-            aluno_id = %s
-
-        AND
-
-            materia_id = %s
+            a.status
 
 
-        ORDER BY data_envio DESC
+        FROM avaliacao a
+
+
+        JOIN materia m
+
+        ON m.id = a.materia_id
+
+
+        JOIN topico t
+
+        ON t.id = a.topico_id
+
+
+        WHERE a.aluno_id=%s
+
+
+        ORDER BY a.id DESC
         """,
         (
             aluno_id,
-            materia_id
         )
     )
 
@@ -225,65 +431,3 @@ def buscar_avaliacoes_aluno(
 
 
     return dados
-
-
-
-
-
-# ==========================================================
-# BUSCAR AVALIAÇÃO POR TÓPICO
-# ==========================================================
-
-@tool
-def buscar_avaliacao_topico(
-    aluno_id: int,
-    topico_id: int
-):
-    """
-    Busca a avaliação de um aluno
-    relacionada a um tópico específico.
-    """
-
-    conn = get_connection()
-    cursor = conn.cursor()
-
-
-    cursor.execute(
-        """
-        SELECT
-
-            id,
-
-            nota,
-
-            feedback_ia,
-
-            status
-
-
-        FROM avaliacao
-
-
-        WHERE
-
-            aluno_id = %s
-
-        AND
-
-            topico_id = %s
-        """,
-        (
-            aluno_id,
-            topico_id
-        )
-    )
-
-
-    resultado = cursor.fetchone()
-
-
-    cursor.close()
-    conn.close()
-
-
-    return resultado

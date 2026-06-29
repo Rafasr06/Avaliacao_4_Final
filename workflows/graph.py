@@ -10,7 +10,7 @@ from agents.python_agent import executar_python_agent
 from agents.banco_agent import executar_banco_agent
 from agents.algoritmos_agent import executar_algoritmos_agent
 from agents.engenharia_agent import executar_engenharia_agent
-
+from agents.avaliador_agent import executar_avaliador
 
 from memory.memory_manager import memory_manager
 
@@ -18,6 +18,10 @@ from memory.memory_manager import memory_manager
 from tools.conversa_tools import salvar_mensagem
 from tools.matricula_tools import verificar_matricula
 from tools.topico_tools import contar_topicos_concluidos
+from tools.avaliacao_tools import (
+    buscar_avaliacao_pendente,
+    buscar_avaliacao_por_id
+)
 
 
 
@@ -46,6 +50,12 @@ class WorkflowState(TypedDict):
     next_agent: str
 
     last_agent: Optional[str]
+
+    avaliacao_id: Optional[int]
+
+    avaliacao_pergunta: Optional[str]
+
+    avaliacao_resposta: Optional[str]
 
 
 
@@ -132,10 +142,36 @@ def entrada(state: WorkflowState):
 
 
     return state
+    
+def verificar_avaliacao_pendente(state: WorkflowState):
+
+    avaliacao = buscar_avaliacao_pendente.invoke(
+        {
+            "aluno_id": state["student_id"]
+        }
+    )
+
+    if avaliacao:
+
+        dados = avaliacao[0]
+
+        state["avaliacao_id"] = dados[0]
+        state["avaliacao_pergunta"] = dados[4]
+        state["avaliacao_resposta"] = state["message"]
+
+        state["next_agent"] = "avaliador"
+
+    else:
+
+        # LIMPA TODO O ESTADO DA AVALIAÇÃO
+        state["avaliacao_id"] = None
+        state["avaliacao_pergunta"] = None
+        state["avaliacao_resposta"] = None
+
+        state["next_agent"] = "orquestrador"
 
 
-
-
+    return state
 # =====================================================
 # SALVAR MENSAGEM USUÁRIO
 # =====================================================
@@ -178,19 +214,26 @@ def salvar_usuario(state):
 
 def orquestrador(state):
 
+    agente = decidir_agente(state["message"])
 
-    agente = decidir_agente(
+    print("\n========== ORQUESTRADOR ==========")
+    print("Mensagem:", state["message"])
+    print("Current Subject:", state.get("current_subject"))
+    print("Agente decidido:", agente)
 
-        state["message"]
+    # Continua na matéria atual
+    if agente == "current":
+        agente = state.get("current_subject") or "secretario"
 
-    )
+    # Mantém a conversa na matéria atual
+    if agente == "desconhecido":
+        agente = state.get("current_subject") or "secretario"
 
+    print("Agente final:", agente)
+    print("==================================\n")
 
     state["next_agent"] = agente
-
-
     state["last_agent"] = "orchestrator"
-
 
     return state
 
@@ -490,6 +533,24 @@ def engenharia_node(state):
 
     return state
 
+def avaliador_node(state: WorkflowState):
+
+    resposta = executar_avaliador(
+
+        state["avaliacao_id"],
+
+        state["avaliacao_pergunta"],
+
+        state["avaliacao_resposta"]
+
+    )
+
+    state["response"] = resposta
+
+    state["last_agent"] = "avaliador"
+
+    return state
+
 
 
 
@@ -595,10 +656,16 @@ def finalizacao(state):
 # ROTEAMENTO
 # =====================================================
 
-def escolher_proximo_no(state):
+def escolher_proximo_avaliacao(state: WorkflowState):
+
+    if state.get("next_agent") == "avaliador":
+        return "avaliador"
+
+    return "orquestrador"
+
+def escolher_proximo_no(state: WorkflowState):
 
     return state["next_agent"]
-
 
 
 
@@ -617,6 +684,10 @@ workflow.add_node(
     entrada
 )
 
+workflow.add_node(
+    "verificar_avaliacao",
+    verificar_avaliacao_pendente
+)
 
 
 workflow.add_node(
@@ -666,6 +737,10 @@ workflow.add_node(
     engenharia_node
 )
 
+workflow.add_node(
+    "avaliador",
+    avaliador_node
+)
 
 workflow.add_node(
     "persistencia",
@@ -688,7 +763,16 @@ workflow.set_entry_point(
 
 workflow.add_edge(
     "entrada",
-    "orquestrador"
+    "verificar_avaliacao"
+)
+
+workflow.add_conditional_edges(
+    "verificar_avaliacao",
+    escolher_proximo_avaliacao,
+    {
+        "avaliador": "avaliador",
+        "orquestrador": "orquestrador"
+    }
 )
 
 
@@ -741,6 +825,11 @@ workflow.add_edge(
 
 workflow.add_edge(
     "python",
+    "persistencia"
+)
+
+workflow.add_edge(
+    "avaliador",
     "persistencia"
 )
 

@@ -1,42 +1,22 @@
-from tools.topico_tools import (
-    concluir_topico,
-    verificar_topico_concluido
-)
+from langchain_core.tools import tool
 
-from tools.avaliacao_tools import (
-    criar_avaliacao,
-    atualizar_nota,
-    atualizar_feedback
-)
+from tools.topico_tools import concluir_topico
+from tools.avaliacao_tools import criar_avaliacao
 
 
+@tool
 def finalizar_topico(
-    aluno_id,
-    materia_id,
-    topico_id,
-    titulo_topico
+    aluno_id: int,
+    materia_id: int,
+    topico_id: int,
+    titulo_topico: str
 ):
     """
-    Finaliza um tópico,
-    cria avaliação,
-    corrige automaticamente
-    e gera feedback.
+    Finaliza um tópico concluído pelo aluno
+    e cria uma avaliação pendente.
     """
 
-    ja_concluido = verificar_topico_concluido.invoke(
-        {
-            "aluno_id": aluno_id,
-            "topico_id": topico_id
-        }
-    )
-
-    if ja_concluido:
-
-        return (
-            "Este tópico já foi concluído."
-        )
-
-
+    # Marca o tópico como concluído
     concluir_topico.invoke(
         {
             "aluno_id": aluno_id,
@@ -44,61 +24,25 @@ def finalizar_topico(
         }
     )
 
+    # Pergunta padrão da avaliação
+    pergunta_avaliacao = (
+        f"Explique o conteúdo estudado no tópico '{titulo_topico}' "
+        "e apresente um exemplo prático."
+    )
 
+    # Cria a avaliação
     avaliacao_id = criar_avaliacao.invoke(
         {
-
             "aluno_id": aluno_id,
-
             "materia_id": materia_id,
-
             "topico_id": topico_id,
-
-            "titulo": f"Avaliação - {titulo_topico}"
-
+            "titulo": f"Avaliação - {titulo_topico}",
+            "pergunta": pergunta_avaliacao
         }
     )
 
-
-    # Futuramente a nota poderá vir do Evaluation Agent
-
-    nota = 10
-
-
-    atualizar_nota.invoke(
-        {
-            "avaliacao_id": avaliacao_id,
-            "nota": nota
-        }
-    )
-
-
-    atualizar_feedback.invoke(
-        {
-
-            "avaliacao_id": avaliacao_id,
-
-            "feedback":
-            (
-                f"O aluno concluiu o tópico "
-                f"'{titulo_topico}' "
-                f"com aproveitamento excelente."
-            )
-
-        }
-    )
-
-
-    return (
-        f"""
-Tópico concluído.
-
- {titulo_topico}
-
-Avaliação criada automaticamente.
-
-Nota: {nota}
-
-✔ Feedback registrado.
-"""
-    )
+    return {
+        "mensagem": "Tópico concluído. Uma avaliação foi criada.",
+        "avaliacao_id": avaliacao_id,
+        "pergunta": pergunta_avaliacao
+    }

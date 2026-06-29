@@ -20,7 +20,9 @@ from tools.topico_tools import (
 )
 
 from tools.avaliacao_tools import (
-    buscar_avaliacoes_aluno
+    buscar_avaliacoes_aluno,
+     buscar_todas_avaliacoes_aluno
+
 )
 
 
@@ -71,7 +73,9 @@ secretary_tools = [
 
     buscar_progresso,
 
-    buscar_avaliacoes_aluno
+    buscar_avaliacoes_aluno,
+
+    buscar_todas_avaliacoes_aluno
 
 ]
 
@@ -79,7 +83,6 @@ secretary_tools = [
 # ==========================================================
 # PROMPT
 # ==========================================================
-
 secretary_prompt = """
 
 Você é o Agente Secretário.
@@ -99,11 +102,65 @@ Sua função:
 - remoção de matrícula
 - consulta de progresso
 - consulta de avaliações
+- consulta de notas e desempenho
 
 
 Sempre utilize as ferramentas disponíveis.
 
 Nunca invente dados.
+
+
+Quando o aluno solicitar:
+
+- avaliações
+- notas
+- resultados
+- desempenho
+- histórico de avaliações
+
+O sistema já informa automaticamente o aluno_id para este agente.
+
+Nunca solicite o ID do aluno ao usuário.
+
+Utilize obrigatoriamente a ferramenta:
+
+buscar_todas_avaliacoes_aluno
+
+Enviando o aluno_id recebido pelo sistema.
+
+Depois organize a resposta mostrando:
+
+- Matéria
+- Tópico
+- Nome da avaliação
+- Nota
+- Feedback da IA
+- Status da avaliação
+
+Caso não existam avaliações cadastradas, informe:
+
+"Você ainda não possui avaliações registradas."
+
+utilize obrigatoriamente a ferramenta:
+
+buscar_avaliacoes_aluno
+
+
+Apresente o retorno organizado contendo:
+
+- matéria
+- avaliação realizada
+- nota obtida
+- feedback da IA
+- status da avaliação
+
+
+Caso o aluno ainda não possua avaliações,
+informe que não existem avaliações registradas.
+
+
+Mantenha sempre uma resposta administrativa,
+clara e objetiva.
 
 """
 
@@ -150,8 +207,6 @@ def executar_secretario(
 
     texto = mensagem.lower()
 
-
-
     # ======================================================
     # CADASTRO
     # ======================================================
@@ -162,9 +217,7 @@ def executar_secretario(
         or "novo aluno" in texto
     ):
 
-
         nome = None
-
 
         padrao = re.search(
             r"(?:aluno|nome)\s*[:\-]?\s*(.+)",
@@ -172,21 +225,14 @@ def executar_secretario(
             re.IGNORECASE
         )
 
-
         if padrao:
-
             nome = padrao.group(1).strip()
 
-
-
         if not nome:
-
             return (
                 "Informe o nome completo do aluno "
                 "para realizar o cadastro."
             )
-
-
 
         resultado = criar_aluno.invoke(
             {
@@ -194,15 +240,11 @@ def executar_secretario(
             }
         )
 
-
         return (
             "Aluno cadastrado com sucesso.\n\n"
             f"ID: {resultado['student_id']}\n"
             f"Matrícula: {resultado['matricula']}"
         )
-
-
-
 
     # ======================================================
     # MATRÍCULA
@@ -214,19 +256,10 @@ def executar_secretario(
         or "matricula" in texto
     ):
 
-
-        materia_id = identificar_materia(
-            texto
-        )
-
+        materia_id = identificar_materia(texto)
 
         if not materia_id:
-
-            return (
-                "Informe qual matéria deseja cursar."
-            )
-
-
+            return "Informe qual matéria deseja cursar."
 
         resultado = matricular_aluno.invoke(
             {
@@ -235,11 +268,7 @@ def executar_secretario(
             }
         )
 
-
         return resultado
-
-
-
 
     # ======================================================
     # REMOVER MATRÍCULA
@@ -251,18 +280,10 @@ def executar_secretario(
         or "remover matricula" in texto
     ):
 
-
-        materia_id = identificar_materia(
-            texto
-        )
-
+        materia_id = identificar_materia(texto)
 
         if not materia_id:
-
-            return (
-                "Informe qual matéria deseja remover."
-            )
-
+            return "Informe qual matéria deseja remover."
 
         resultado = remover_matricula.invoke(
             {
@@ -271,10 +292,7 @@ def executar_secretario(
             }
         )
 
-
         return resultado
-
-
 
     # ======================================================
     # LISTAR MATÉRIAS
@@ -282,10 +300,10 @@ def executar_secretario(
 
     if (
         "minhas matérias" in texto
-        or "materias matriculadas" in texto
+        or "minhas materias" in texto
         or "matérias matriculadas" in texto
+        or "materias matriculadas" in texto
     ):
-
 
         resultado = listar_materias_aluno.invoke(
             {
@@ -293,10 +311,7 @@ def executar_secretario(
             }
         )
 
-
         return str(resultado)
-
-
 
     # ======================================================
     # PROGRESSO
@@ -304,17 +319,13 @@ def executar_secretario(
 
     if "progresso" in texto:
 
-
         resultado = buscar_progresso.invoke(
             {
                 "aluno_id": aluno_id
             }
         )
 
-
         return str(resultado)
-
-
 
     # ======================================================
     # AVALIAÇÕES
@@ -322,22 +333,43 @@ def executar_secretario(
 
     if (
         "avaliação" in texto
+        or "avaliações" in texto
         or "avaliacao" in texto
+        or "avaliacoes" in texto
         or "nota" in texto
+        or "notas" in texto
+        or "desempenho" in texto
+        or "resultado" in texto
+        or "resultados" in texto
+        or "histórico" in texto
+        or "historico" in texto
     ):
 
-
-        resultado = buscar_avaliacoes_aluno.invoke(
+        resultado = buscar_todas_avaliacoes_aluno.invoke(
             {
-                "aluno_id": aluno_id,
-                "materia_id": 1
+                "aluno_id": aluno_id
             }
         )
 
+        if not resultado:
+            return "Você ainda não possui avaliações registradas."
 
-        return str(resultado)
+        resposta = "Histórico de avaliações\n\n"
 
+        for _, materia, topico, titulo, nota, feedback, status in resultado:
 
+            resposta += (
+                f"Matéria: {materia}\n"
+                f"Tópico: {topico}\n"
+                f"Avaliação: {titulo}\n"
+                f"Nota: {float(nota):.1f}\n"
+                f"Status: {status}\n"
+                f"Feedback: {feedback}\n"
+                + "-" * 60
+                + "\n"
+            )
+
+        return resposta
 
     # ======================================================
     # FALLBACK LLM
@@ -348,11 +380,15 @@ def executar_secretario(
             "messages": [
                 {
                     "role": "user",
-                    "content": mensagem
+                    "content": f"""
+Aluno ID: {aluno_id}
+
+Solicitação:
+{mensagem}
+"""
                 }
             ]
         }
     )
-
 
     return resposta["messages"][-1].content
